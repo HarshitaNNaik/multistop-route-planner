@@ -1,0 +1,12 @@
+# general
+.DS_Store
+node_modules
+dist
+.env
+__pycache__/
+*.pyc
+
+# python
+.venv/
+.env.dev
+.env.prod
