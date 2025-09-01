@@ -6,7 +6,7 @@ The frontend is built with React + TypeScript + Leaflet, and the backend is powe
 ---
 Setup Instructions
 1. Clone the repository
-git clone https://github.com/yourusername/multistop-route-planner.git
+git clone https://github.com/HarshitaNNaik/multistop-route-planner.git
 cd multistop-route-planner
 
 3. Backend Setup
@@ -57,6 +57,7 @@ VITE_ORS_API_KEY=your_openrouteservice_api_key
 # Backend
 DATABASE_URL=your_database_url_here
 SECRET_KEY=your_secret_key_here
+
 
 
 
