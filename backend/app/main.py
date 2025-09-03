@@ -1,11 +1,11 @@
-import os, uuid, json
+import os, uuid
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from typing import Dict
 from .schemas import RouteIn, RouteSaved, RouteAnalytics
-from .utils import total_and_segments, bbox, centroid
+from .utils import total_and_segments, bbox, centroid, fetch_route_from_ors
 
 load_dotenv()
 
@@ -25,12 +25,16 @@ app.add_middleware(
 # In-memory store (swap with DB later)
 ROUTES: Dict[str, dict] = {}
 
+
+# -------------------------
+# Save a route (basic info)
+# -------------------------
 @app.post("/api/routes", response_model=RouteSaved)
 def save_route(payload: RouteIn):
-    # basic processing
     coords = [(wp.lat, wp.lng) for wp in payload.waypoints]
     total_km, segs = total_and_segments(coords)
     rid = str(uuid.uuid4())
+
     ROUTES[rid] = {
         "name": payload.name,
         "description": payload.description,
@@ -42,6 +46,10 @@ def save_route(payload: RouteIn):
     }
     return {"route_id": rid, "name": payload.name}
 
+
+# -------------------------
+# Analyze a route (straight-line heuristic)
+# -------------------------
 @app.post("/api/routes/analyze", response_model=RouteAnalytics)
 def analyze_route(payload: RouteIn):
     pts = [(wp.lat, wp.lng) for wp in payload.waypoints]
@@ -56,14 +64,19 @@ def analyze_route(payload: RouteIn):
         "centroid": centroid(pts),
     }
 
+
+# -------------------------
+# Export route as GeoJSON
+# -------------------------
 @app.get("/api/routes/export")
 def export_route(route_id: str = Query(...)):
     data = ROUTES.get(route_id)
     if not data:
         raise HTTPException(status_code=404, detail="route_id not found")
-    # Minimal GeoJSON FeatureCollection
+
     points = data["waypoints"]
     line_coords = [[p["lng"], p["lat"]] for p in points]
+
     features = [
         {
             "type": "Feature",
@@ -78,5 +91,18 @@ def export_route(route_id: str = Query(...)):
         }
         for p in points
     ]
+
     fc = {"type": "FeatureCollection", "features": features, "metadata": data["analytics"]}
     return JSONResponse(content=fc, media_type="application/geo+json")
+
+
+# -------------------------
+# 🚀 New: Get real ORS route
+# -------------------------
+@app.post("/api/routes/ors")
+def ors_route(payload: RouteIn):
+    try:
+        geojson = fetch_route_from_ors([wp.dict() for wp in payload.waypoints])
+        return JSONResponse(content=geojson, media_type="application/geo+json")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

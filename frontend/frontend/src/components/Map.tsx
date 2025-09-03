@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "leaflet.browser.print/dist/leaflet.browser.print.min.js"; // for export
 import { Waypoint } from "../types";
 
 interface MapProps {
@@ -11,18 +12,26 @@ interface MapProps {
 const Map: React.FC<MapProps> = ({ waypoints, onAddWaypoint }) => {
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<L.Marker[]>([]);
+  const routeLayerRef = useRef<L.GeoJSON | null>(null);
 
+  // Initialize map
   useEffect(() => {
-    if (mapRef.current) return; // prevent double initialization
+    if (mapRef.current) return; // prevent double init
 
     const map = L.map("map").setView([20.5937, 78.9629], 5);
     mapRef.current = map;
 
-    // Add tile layer
+    // Basemap
     L.tileLayer(
-      `https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=${import.meta.env.VITE_MAPTILER_KEY}`,
+      `https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=${
+        import.meta.env.VITE_MAPTILER_KEY
+      }`,
       { attribution: "&copy; MapTiler & OpenStreetMap" }
     ).addTo(map);
+
+    // Add print/export control
+    // @ts-ignore (no types for this plugin)
+    L.control.browserPrint({ title: "Export Map" }).addTo(map);
 
     // Click to add waypoint
     map.on("click", (e: L.LeafletMouseEvent) => {
@@ -35,11 +44,12 @@ const Map: React.FC<MapProps> = ({ waypoints, onAddWaypoint }) => {
     };
   }, [onAddWaypoint]);
 
+  // Update waypoints & route
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    // Remove existing markers safely
+    // Clear old markers
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
@@ -49,17 +59,32 @@ const Map: React.FC<MapProps> = ({ waypoints, onAddWaypoint }) => {
       markersRef.current.push(marker);
     });
 
-    // Remove old polylines safely
-    map.eachLayer((layer) => {
-      if (layer instanceof L.Polyline && !(layer instanceof L.Marker)) {
-        map.removeLayer(layer);
-      }
-    });
+    // Remove old route layer
+    if (routeLayerRef.current) {
+      map.removeLayer(routeLayerRef.current);
+      routeLayerRef.current = null;
+    }
 
-    // Draw new polyline
+    // Fetch and draw route if >=2 waypoints
     if (waypoints.length >= 2) {
-      const latlngs = waypoints.map((wp) => [wp.lat, wp.lng] as [number, number]);
-      L.polyline(latlngs, { color: "blue" }).addTo(map);
+      const coords = waypoints.map((wp) => `${wp.lng},${wp.lat}`).join(";");
+      const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`;
+
+      fetch(url)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.routes && data.routes.length > 0) {
+            const routeGeoJSON = L.geoJSON(data.routes[0].geometry, {
+              style: { color: "blue", weight: 4 },
+            }).addTo(map);
+
+            routeLayerRef.current = routeGeoJSON;
+
+            // Zoom to route bounds
+            map.fitBounds(routeGeoJSON.getBounds());
+          }
+        })
+        .catch((err) => console.error("Routing error:", err));
     }
   }, [waypoints]);
 
